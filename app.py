@@ -1,17 +1,23 @@
 import streamlit as st
 import yfinance as yf
+import requests
 import pandas as pd
 import matplotlib.pyplot as plt
 from datetime import date
 
-st.set_page_config(page_title="Stock Dashboard", layout="wide")
+# -------------------------------
+# Page Config
+# -------------------------------
+st.set_page_config(page_title="Stock AI Dashboard", layout="wide")
 
-st.title("📊 Stock Market Dashboard")
+st.title("📊 Advanced Stock Dashboard")
 
-# ---------------- Sidebar ----------------
-st.sidebar.header("Select Company")
+# -------------------------------
+# Sidebar Inputs
+# -------------------------------
+st.sidebar.header("Stock Settings")
 
-company_options = {
+company_map = {
     "Apple": "AAPL",
     "Google": "GOOGL",
     "Tesla": "TSLA",
@@ -19,26 +25,54 @@ company_options = {
     "Microsoft": "MSFT"
 }
 
-selected_company = st.sidebar.selectbox(
-    "Choose Company",
-    list(company_options.keys())
+company_name = st.sidebar.selectbox(
+    "Select Company",
+    list(company_map.keys())
 )
 
-ticker = company_options[selected_company]
+ticker = company_map[company_name]
 
 start_date = st.sidebar.date_input("Start Date", date(2024, 1, 1))
 end_date = st.sidebar.date_input("End Date", date(2025, 1, 1))
 
-# -----------------------------------------
+# -------------------------------
+# Session Fix for Yahoo Finance
+# -------------------------------
+session = requests.Session()
+session.headers.update({
+    "User-Agent": "Mozilla/5.0"
+})
+
+# -------------------------------
 # Download Data
-# -----------------------------------------
-data = yf.download(ticker, start=start_date, end=end_date)
+# -------------------------------
+@st.cache_data
+def load_data(ticker, start_date, end_date):
+    try:
+        data = yf.download(
+            ticker,
+            start=start_date,
+            end=end_date,
+            session=session,
+            progress=False,
+            threads=False
+        )
+
+        if isinstance(data.columns, pd.MultiIndex):
+            data.columns = data.columns.get_level_values(0)
+
+        return data
+
+    except Exception as e:
+        st.error(f"Data download error: {e}")
+        return pd.DataFrame()
+
+# -------------------------------
+# Load Stock Data
+# -------------------------------
+data = load_data(ticker, start_date, end_date)
 
 if not data.empty:
-
-    # Fix MultiIndex issue
-    if isinstance(data.columns, pd.MultiIndex):
-        data.columns = data.columns.get_level_values(0)
 
     close = data["Close"]
     high = data["High"]
@@ -48,12 +82,15 @@ if not data.empty:
     start_price = float(close.iloc[0])
     end_price = float(close.iloc[-1])
     total_return = ((end_price - start_price) / start_price) * 100
+
     highest_price = float(high.max())
     lowest_price = float(low.min())
     avg_close = float(close.mean())
 
-    # ---------------- Dashboard Metrics ----------------
-    st.subheader(f"📌 {selected_company} Key Metrics")
+    # -------------------------------
+    # Metrics Dashboard
+    # -------------------------------
+    st.subheader(f"{company_name} Stock Metrics")
 
     col1, col2, col3, col4 = st.columns(4)
 
@@ -64,18 +101,23 @@ if not data.empty:
 
     st.markdown("---")
 
-    # ---------------- Charts Section ----------------
-    st.subheader("📈 Price Chart")
+    # -------------------------------
+    # Price Chart
+    # -------------------------------
+    st.subheader("Price Trend")
 
     fig1, ax1 = plt.subplots()
     ax1.plot(close)
-    ax1.set_title(f"{selected_company} Closing Price")
     ax1.set_xlabel("Date")
     ax1.set_ylabel("Price")
+    ax1.set_title(f"{company_name} Closing Price")
+
     st.pyplot(fig1)
 
-    # Moving Averages
-    st.subheader("📉 Moving Averages")
+    # -------------------------------
+    # Moving Average Chart
+    # -------------------------------
+    st.subheader("Moving Average Analysis")
 
     ma50 = close.rolling(50).mean()
     ma200 = close.rolling(200).mean()
@@ -85,15 +127,18 @@ if not data.empty:
     ax2.plot(ma50, label="50 MA")
     ax2.plot(ma200, label="200 MA")
     ax2.legend()
+
     st.pyplot(fig2)
 
-    # Volume
-    st.subheader("📊 Volume")
+    # -------------------------------
+    # Volume Chart
+    # -------------------------------
+    st.subheader("Trading Volume")
 
     fig3, ax3 = plt.subplots()
     ax3.bar(data.index, volume)
-    ax3.set_title("Trading Volume")
+
     st.pyplot(fig3)
 
 else:
-    st.error("No data found for selected range.")
+    st.warning("No data found. Try another date range or ticker.")
